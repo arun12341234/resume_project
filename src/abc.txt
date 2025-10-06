@@ -1,0 +1,407 @@
+// Package.json
+{
+  "name": "resume-builder",
+  "version": "1.0.0",
+  "private": true,
+  "dependencies": {
+    "axios": "^1.5.0",
+    "react": "^18.2.0",
+    "react-dom": "^18.2.0",
+    "react-hot-toast": "^2.5.0",
+    "uuid": "^9.0.0"
+  },
+  "scripts": {
+    "start": "react-scripts start",
+    "build": "react-scripts build",
+    "test": "react-scripts test"
+  }
+}
+
+// src/api.js
+import axios from 'axios';
+
+const base = process.env.REACT_APP_BACKEND_URL?.replace(/\/+$/,'') || '';
+const apiBase = base ? `${base}/api` : '/api';
+
+const API = axios.create({
+  baseURL: apiBase,
+  timeout: 15000,
+  headers: { 'Content-Type': 'application/json' }
+});
+
+export default API;
+
+// src/hooks/useAutosave.js
+import { useEffect, useRef } from 'react';
+
+export default function useAutosave(key, value, delay = 1000) {
+  const timer = useRef(null);
+  useEffect(() => {
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => {
+      try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) { console.warn('Unable to save draft', e); }
+    }, delay);
+    return () => clearTimeout(timer.current);
+  }, [key, value, delay]);
+}
+
+// src/index.css (important print styles + small utilities)
+:root { --print-width: 210mm; }
+* { box-sizing: border-box; }
+body { font-family: Inter, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial; }
+
+/* print */
+@media print {
+  body * { visibility: hidden; }
+  #resume-preview, #resume-preview * { visibility: visible; }
+  #resume-preview { position: absolute; left: 0; top: 0; width: var(--print-width); padding: 16mm; box-shadow: none; }
+  .no-print { display: none !important; }
+}
+
+/* small utilities for layout */
+.container { max-width: 1100px; margin: 0 auto; padding: 16px; }
+
+// src/components/Header.jsx
+import React from 'react';
+import toast from 'react-hot-toast';
+
+export default function Header({ showTemplates, setShowTemplates, onNew, onSave, isSaving, onPrint, onTogglePreview, showPreview }) {
+  return (
+    <div className="bg-white shadow-sm border-b no-print">
+      <div className="container flex justify-between items-center py-4">
+        <h1 className="text-2xl font-bold">Free Resume Builder</h1>
+        <div className="flex items-center gap-3">
+          <button onClick={() => setShowTemplates(s => !s)} className={`px-4 py-2 rounded ${showTemplates ? 'bg-purple-600 text-white' : 'border'}`}>
+            {showTemplates ? 'Back to Editor' : 'Choose Template'}
+          </button>
+          <button onClick={onNew} className="px-3 py-2 border rounded">New Resume</button>
+          <button onClick={onSave} disabled={isSaving} className="px-4 py-2 rounded bg-blue-600 text-white disabled:opacity-50">
+            {isSaving ? 'Saving...' : 'Save Resume'}
+          </button>
+          <button onClick={onPrint} className="px-4 py-2 rounded bg-green-600 text-white">Download PDF</button>
+          <button onClick={onTogglePreview} className="px-3 py-2 border rounded">{showPreview ? 'Hide Preview' : 'Show Preview'}</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// src/components/PersonalForm.jsx
+import React from 'react';
+
+export default function PersonalForm({ data, onChange }) {
+  const update = (field) => (e) => onChange(field, e.target.value);
+  return (
+    <div className="space-y-4">
+      <h3 className="text-lg font-semibold">Personal Information</h3>
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+        <label className="flex flex-col">
+          <span className="sr-only">Full Name</span>
+          <input value={data.full_name} onChange={update('full_name')} placeholder="Full name" className="border rounded px-3 py-2" />
+        </label>
+        <label className="flex flex-col">
+          <span className="sr-only">Email</span>
+          <input type="email" value={data.email} onChange={update('email')} placeholder="Email" className="border rounded px-3 py-2" />
+        </label>
+        <label className="flex flex-col"><input value={data.phone} onChange={update('phone')} placeholder="Phone" className="border rounded px-3 py-2"/></label>
+        <label className="flex flex-col"><input value={data.location} onChange={update('location')} placeholder="Location" className="border rounded px-3 py-2"/></label>
+        <label className="flex flex-col"><input value={data.linkedin} onChange={update('linkedin')} placeholder="LinkedIn URL" className="border rounded px-3 py-2"/></label>
+        <label className="flex flex-col"><input value={data.website} onChange={update('website')} placeholder="Website" className="border rounded px-3 py-2"/></label>
+      </div>
+    </div>
+  );
+}
+
+// src/components/ExperienceForm.jsx
+import React from 'react';
+
+export default function ExperienceForm({ items, onAdd, onUpdate, onRemove }) {
+  return (
+    <div className="space-y-4">
+      <div className="flex justify-between items-center">
+        <h3 className="text-lg font-semibold">Work Experience</h3>
+        <button onClick={onAdd} className="bg-blue-600 text-white px-3 py-2 rounded">Add Experience</button>
+      </div>
+      {items.map((exp) => (
+        <div key={exp.id} className="border rounded p-3 space-y-2">
+          <div className="flex gap-2">
+            <input className="flex-1 border rounded px-2 py-1" value={exp.job_title} onChange={(e) => onUpdate(exp.id, 'job_title', e.target.value)} placeholder="Job title" />
+            <input className="flex-1 border rounded px-2 py-1" value={exp.company} onChange={(e) => onUpdate(exp.id, 'company', e.target.value)} placeholder="Company" />
+            <button onClick={() => onRemove(exp.id)} className="text-red-500">×</button>
+          </div>
+          <div className="flex gap-2">
+            <input type="month" value={exp.start_date} onChange={(e) => onUpdate(exp.id, 'start_date', e.target.value)} className="border rounded px-2 py-1" />
+            {!exp.current && <input type="month" value={exp.end_date} onChange={(e) => onUpdate(exp.id, 'end_date', e.target.value)} className="border rounded px-2 py-1" />}
+            <label className="inline-flex items-center gap-2"><input type="checkbox" checked={exp.current} onChange={(e) => { onUpdate(exp.id, 'current', e.target.checked); if (e.target.checked) onUpdate(exp.id, 'end_date', ''); }} />Currently</label>
+          </div>
+          <textarea rows={3} className="w-full border rounded px-2 py-1" value={exp.description} onChange={(e) => onUpdate(exp.id, 'description', e.target.value)} placeholder="Describe responsibilities" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// src/components/EducationForm.jsx
+import React from 'react';
+
+export default function EducationForm({ items, onAdd, onUpdate, onRemove }) {
+  return (
+    <div className="space-y-4">
+      <div className="flex justify-between items-center">
+        <h3 className="text-lg font-semibold">Education</h3>
+        <button onClick={onAdd} className="bg-blue-600 text-white px-3 py-2 rounded">Add Education</button>
+      </div>
+      {items.map((edu) => (
+        <div key={edu.id} className="border rounded p-3 space-y-2">
+          <div className="flex gap-2">
+            <input className="flex-1 border rounded px-2 py-1" value={edu.degree} onChange={(e) => onUpdate(edu.id, 'degree', e.target.value)} placeholder="Degree" />
+            <input className="flex-1 border rounded px-2 py-1" value={edu.school} onChange={(e) => onUpdate(edu.id, 'school', e.target.value)} placeholder="School/University" />
+            <button onClick={() => onRemove(edu.id)} className="text-red-500">×</button>
+          </div>
+          <div className="flex gap-2">
+            <input type="month" value={edu.graduation_date} onChange={(e) => onUpdate(edu.id, 'graduation_date', e.target.value)} className="border rounded px-2 py-1" />
+            <input className="border rounded px-2 py-1" value={edu.gpa} onChange={(e) => onUpdate(edu.id, 'gpa', e.target.value)} placeholder="GPA" />
+          </div>
+          <textarea rows={2} className="w-full border rounded px-2 py-1" value={edu.description} onChange={(e) => onUpdate(edu.id, 'description', e.target.value)} placeholder="Additional details" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// src/components/SkillsForm.jsx
+import React, { useState } from 'react';
+
+export default function SkillsForm({ skills, onAdd, onRemove }) {
+  const [value, setValue] = useState('');
+  const submit = () => { const v = value.trim(); if (!v) return; onAdd(v); setValue(''); };
+  return (
+    <div className="space-y-4">
+      <div className="flex justify-between items-center">
+        <h3 className="text-lg font-semibold">Skills</h3>
+      </div>
+      <div className="flex gap-2">
+        <input value={value} onChange={e => setValue(e.target.value)} placeholder="Add skill" className="border rounded px-3 py-2 flex-1" />
+        <button onClick={submit} className="bg-blue-600 text-white px-3 py-2 rounded">Add</button>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        {skills.map((s, i) => (
+          <div key={i} className="bg-blue-100 text-blue-800 px-3 py-1 rounded-full flex items-center gap-2">
+            <span>{s}</span>
+            <button onClick={() => onRemove(i)} className="text-blue-600">×</button>
+          </div>
+        ))}
+      </div>
+      {skills.length === 0 && <p className="text-gray-500">No skills yet.</p>}
+    </div>
+  );
+}
+
+// src/components/TemplatePicker.jsx
+import React from 'react';
+
+export default function TemplatePicker({ templates, selected, onSelect }) {
+  return (
+    <div className="space-y-4">
+      <h3 className="text-lg font-semibold">Choose Template</h3>
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        {templates.map(t => (
+          <div key={t.id} role="button" tabIndex={0} onClick={() => onSelect(t.id)} onKeyDown={(e)=>{ if(e.key==='Enter') onSelect(t.id)}} className={`p-3 border rounded ${selected===t.id? 'ring-2 ring-blue-200':''}`}>
+            <div className="h-40 flex items-center justify-center bg-gray-50 rounded">Preview</div>
+            <div className="mt-2"><strong>{t.name}</strong><div className="text-sm text-gray-500">{t.description}</div></div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// src/components/Preview.jsx
+import React from 'react';
+
+function HeaderLine({ text }) { return <h2 className="text-xl font-semibold mb-2">{text}</h2>; }
+
+export default function Preview({ data, selectedTemplate }) {
+  const headerStyle = selectedTemplate === 'creative' ? 'bg-gradient-to-r from-purple-50 to-pink-50 p-6 rounded' : '';
+  return (
+    <div id="resume-preview" className={`bg-white p-6 shadow rounded ${headerStyle}`}>
+      <div className="text-center mb-4">
+        <h1 className="text-3xl font-bold">{data.personal_info.full_name || 'Your Name'}</h1>
+        <div className="text-gray-600">{data.personal_info.email} {data.personal_info.phone}</div>
+      </div>
+
+      {data.summary && (<div className="mb-4"><HeaderLine text="Professional Summary" /><p className="whitespace-pre-line">{data.summary}</p></div>)}
+
+      {data.experience?.length > 0 && (
+        <div className="mb-4"><HeaderLine text="Work Experience" />{data.experience.map((e)=> (
+          <div key={e.id} className="mb-3">
+            <div className="flex justify-between"><strong>{e.job_title}</strong><span className="text-sm text-gray-600">{e.start_date} - {e.current? 'Present' : e.end_date}</span></div>
+            <div className="text-sm text-gray-700">{e.company}{e.location ? ' • ' + e.location : ''}</div>
+            {e.description && <div className="text-sm whitespace-pre-line">{e.description}</div>}
+          </div>
+        ))}</div>
+      )}
+
+      {data.education?.length > 0 && (
+        <div className="mb-4"><HeaderLine text="Education" />{data.education.map((ed)=> (
+          <div key={ed.id} className="mb-3">
+            <div className="flex justify-between"><strong>{ed.degree}</strong><span className="text-sm text-gray-600">{ed.graduation_date}</span></div>
+            <div className="text-sm text-gray-700">{ed.school}{ed.location ? ' • ' + ed.location : ''}{ed.gpa ? ' • GPA: ' + ed.gpa : ''}</div>
+            {ed.description && <div className="text-sm whitespace-pre-line">{ed.description}</div>}
+          </div>
+        ))}</div>
+      )}
+
+      {data.skills?.length > 0 && (
+        <div className="mb-4"><HeaderLine text="Skills" /><div className="flex flex-wrap gap-2">{data.skills.map((s,i)=>(<span key={i} className="bg-gray-100 px-3 py-1 rounded">{s}</span>))}</div></div>
+      )}
+    </div>
+  );
+}
+
+// src/App.jsx
+import React, { useEffect, useState, useCallback, useRef } from 'react';
+import API from './api';
+import Header from './components/Header';
+import PersonalForm from './components/PersonalForm';
+import ExperienceForm from './components/ExperienceForm';
+import EducationForm from './components/EducationForm';
+import SkillsForm from './components/SkillsForm';
+import Preview from './components/Preview';
+import TemplatePicker from './components/TemplatePicker';
+import useAutosave from './hooks/useAutosave';
+import { v4 as uuidv4 } from 'uuid';
+import { Toaster, toast } from 'react-hot-toast';
+import './index.css';
+
+const blankResume = {
+  personal_info: { full_name: '', email: '', phone: '', location: '', linkedin: '', website: '' },
+  summary: '',
+  experience: [],
+  education: [],
+  skills: []
+};
+
+export default function App(){
+  const [resumeData, setResumeData] = useState(blankResume);
+  const [templates, setTemplates] = useState([]);
+  const [selectedTemplate, setSelectedTemplate] = useState('modern');
+  const [savedResumes, setSavedResumes] = useState([]);
+  const [currentResumeId, setCurrentResumeId] = useState(null);
+  const [activeSection, setActiveSection] = useState('personal');
+  const [showTemplates, setShowTemplates] = useState(false);
+  const [showPreview, setShowPreview] = useState(true);
+  const [isSaving, setIsSaving] = useState(false);
+
+  const abortRef = useRef(null);
+
+  useAutosave('resume_draft', resumeData, 1000);
+
+  useEffect(()=>{
+    abortRef.current = new AbortController();
+    const load = async ()=>{
+      try{
+        const [tRes, rRes] = await Promise.all([
+          API.get('/templates', { signal: abortRef.current.signal }),
+          API.get('/resumes', { signal: abortRef.current.signal })
+        ]);
+        setTemplates(tRes.data || []);
+        setSavedResumes(rRes.data || []);
+      } catch(e){ if (e.name === 'CanceledError' || e.name === 'AbortError') return; console.error(e); }
+    };
+    load();
+    const draft = localStorage.getItem('resume_draft');
+    if(draft){ try{ if(window.confirm('Restore saved draft?')) setResumeData(JSON.parse(draft)); }catch(e){}}
+    return ()=> abortRef.current?.abort();
+  }, []);
+
+  const setPersonal = useCallback((field, value) => setResumeData(prev => ({ ...prev, personal_info: { ...prev.personal_info, [field]: value } })), []);
+
+  // Experience helpers by id
+  const addExperience = useCallback(()=>{
+    const newExp = { id: uuidv4(), job_title: '', company: '', location: '', start_date: '', end_date: '', current: false, description: '' };
+    setResumeData(prev=> ({ ...prev, experience: [...prev.experience, newExp] }));
+  }, []);
+  const updateExperience = useCallback((id, field, value)=>{ setResumeData(prev=> ({ ...prev, experience: prev.experience.map(e=> e.id===id ? { ...e, [field]: value } : e) })); }, []);
+  const removeExperience = useCallback((id)=> setResumeData(prev=> ({ ...prev, experience: prev.experience.filter(e=> e.id !== id) })), []);
+
+  // Education
+  const addEducation = useCallback(()=>{ const ed = { id: uuidv4(), degree:'', school:'', location:'', graduation_date:'', gpa:'', description:'' }; setResumeData(p=> ({ ...p, education:[...p.education, ed] })); }, []);
+  const updateEducation = useCallback((id, field, value)=> setResumeData(p=> ({ ...p, education: p.education.map(ed=> ed.id===id ? { ...ed, [field]: value } : ed) })), []);
+  const removeEducation = useCallback((id)=> setResumeData(p=> ({ ...p, education: p.education.filter(ed=> ed.id !== id) })), []);
+
+  // Skills
+  const addSkill = useCallback((skill) => setResumeData(p => ({ ...p, skills: [...p.skills, skill] })), []);
+  const removeSkill = useCallback((index) => setResumeData(p => ({ ...p, skills: p.skills.filter((_,i) => i !== index) })), []);
+
+  // Save / load
+  const saveResume = async ()=>{
+    setIsSaving(true);
+    try{
+      if(currentResumeId){ await API.put(`/resumes/${currentResumeId}`, resumeData); }
+      else { const res = await API.post('/resumes', resumeData); setCurrentResumeId(res.data.id || res.data._id || null); }
+      const list = await API.get('/resumes'); setSavedResumes(list.data || []);
+      toast.success('Saved');
+    } catch(e){ console.error(e); toast.error('Unable to save'); }
+    finally{ setIsSaving(false); }
+  };
+
+  const loadResume = async (id) => {
+    try{
+      const res = await API.get(`/resumes/${id}`);
+      const ensureIds = (arr, template) => (arr || []).map(item => ({ id: item.id || uuidv4(), ...item }));
+      setResumeData({
+        ...blankResume,
+        ...res.data,
+        experience: ensureIds(res.data.experience),
+        education: ensureIds(res.data.education)
+      });
+      setCurrentResumeId(id);
+      setActiveSection('personal');
+    } catch(e){ console.error(e); toast.error('Unable to load resume'); }
+  };
+
+  const newResume = ()=>{ setResumeData(blankResume); setCurrentResumeId(null); setActiveSection('personal'); };
+
+  const printResume = ()=> window.print();
+
+  return (
+    <div>
+      <Toaster position="top-right" />
+      <Header showTemplates={showTemplates} setShowTemplates={setShowTemplates} onNew={newResume} onSave={saveResume} isSaving={isSaving} onPrint={printResume} onTogglePreview={()=>setShowPreview(s=>!s)} showPreview={showPreview} />
+      <div className="container grid gap-8" style={{gridTemplateColumns: showPreview ? '1fr 420px' : '1fr'}}>
+        <div className="space-y-6">
+          {savedResumes.length > 0 && (<div className="bg-white p-4 rounded shadow-sm">
+            <h3 className="font-semibold">Your Resumes</h3>
+            <div className="grid grid-cols-2 gap-2 mt-2">
+              {savedResumes.map(r=> (
+                <button key={r.id} onClick={()=>loadResume(r.id)} className={`text-left p-2 border rounded ${currentResumeId===r.id ? 'bg-blue-50 border-blue-400' : ''}`}>{r.personal_info?.full_name || 'Untitled'}<div className="text-xs text-gray-500">{r.updated_at ? new Date(r.updated_at).toLocaleDateString(): ''}</div></button>
+              ))}
+            </div>
+          </div>)}
+
+          <div className="bg-white p-6 rounded shadow-sm">
+            {showTemplates ? (
+              <TemplatePicker templates={templates} selected={selectedTemplate} onSelect={setSelectedTemplate} />
+            ) : (
+              <>
+                <div className="flex gap-2 mb-4">
+                  {['personal','summary','experience','education','skills'].map(k=> (
+                    <button key={k} onClick={()=>setActiveSection(k)} className={`px-3 py-1 rounded ${activeSection===k ? 'bg-blue-600 text-white' : 'bg-gray-100'}`}>{k[0].toUpperCase()+k.slice(1)}</button>
+                  ))}
+                </div>
+                {activeSection==='personal' && (<PersonalForm data={resumeData.personal_info} onChange={setPersonal} />)}
+                {activeSection==='summary' && (<div><h3 className="text-lg font-semibold">Professional Summary</h3><textarea rows={4} value={resumeData.summary} onChange={e=>setResumeData(p=>({...p, summary: e.target.value}))} className="w-full border rounded px-3 py-2"/></div>)}
+                {activeSection==='experience' && (<ExperienceForm items={resumeData.experience} onAdd={addExperience} onUpdate={updateExperience} onRemove={removeExperience} />)}
+                {activeSection==='education' && (<EducationForm items={resumeData.education} onAdd={addEducation} onUpdate={updateEducation} onRemove={removeEducation} />)}
+                {activeSection==='skills' && (<SkillsForm skills={resumeData.skills} onAdd={addSkill} onRemove={removeSkill} />)}
+              </>
+            )}
+          </div>
+        </div>
+
+        {showPreview && (<div className="sticky top-8"><h2 className="text-xl font-semibold mb-4">Live Preview</h2><Preview data={resumeData} selectedTemplate={selectedTemplate} /></div>)}
+      </div>
+    </div>
+  );
+}
